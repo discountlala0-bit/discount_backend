@@ -132,6 +132,60 @@ export const deleteAddOn = async (req, res) => {
   }
 };
 
+async function linkOfferToAddOnTx(tx, { addOn, offer, quantity, moveFromBooklet = false }) {
+  const shouldMoveFromBooklet = moveFromBooklet || offer.offerType === 'booklet';
+  if (shouldMoveFromBooklet) {
+    const existingBookletOffers = await tx.bookletOffer.findMany({
+      where: { offerId: offer.id },
+      select: { bookletId: true },
+    });
+
+    await tx.bookletOffer.deleteMany({ where: { offerId: offer.id } });
+
+    if (offer.placeId && existingBookletOffers.length > 0) {
+      const affectedBookletIds = [...new Set(existingBookletOffers.map((bo) => bo.bookletId))];
+      for (const bookletId of affectedBookletIds) {
+        const remaining = await tx.bookletOffer.findFirst({
+          where: {
+            bookletId,
+            offer: { placeId: offer.placeId },
+          },
+        });
+        if (!remaining) {
+          await tx.bookletPlace.deleteMany({
+            where: { bookletId, placeId: offer.placeId },
+          });
+        }
+      }
+    }
+
+    await tx.offer.update({
+      where: { id: offer.id },
+      data: {
+        offerType: 'add_on',
+        validity: null,
+      },
+    });
+  }
+
+  const existingAO = await tx.addOnOffer.findUnique({
+    where: { addOnId_offerId: { addOnId: addOn.id, offerId: offer.id } },
+  });
+
+  if (existingAO) {
+    return tx.addOnOffer.update({
+      where: { addOnId_offerId: { addOnId: addOn.id, offerId: offer.id } },
+      data: { quantity },
+      include: { offer: true },
+    });
+  }
+
+  return tx.addOnOffer.create({
+    data: { addOnId: addOn.id, offerId: offer.id, quantity },
+    include: { offer: true },
+  });
+}
+
 export const addOfferToAddOn = async (req, res) => {
   try {
     const { add_on_id, offer_id } = req.body;
@@ -154,29 +208,58 @@ export const addOfferToAddOn = async (req, res) => {
       return res.json({ success: true, message: 'Add-on offer quantity updated', data: updated });
     }
 
-    const addOn = await prisma.addOn.findUnique({ where: { id: add_on_id } });
+    const [addOn, offer] = await Promise.all([
+      prisma.addOn.findUnique({ where: { id: add_on_id } }),
+      prisma.offer.findUnique({ where: { id: offer_id } }),
+    ]);
+
     if (!addOn) {
       return res.status(404).json({ success: false, error: 'Add-on not found' });
     }
 
-    const offer = await prisma.offer.findUnique({ where: { id: offer_id } });
     if (!offer) {
       return res.status(404).json({ success: false, error: 'Offer not found' });
     }
 
-    if (offer.offerType !== 'add_on') {
-      return res.status(400).json({
-        success: false,
-        error: 'Only add-on type offers can be added to an add-on package.',
-      });
-    }
-
-    const addOnOffer = await prisma.addOnOffer.create({
-      data: { addOnId: add_on_id, offerId: offer_id, quantity },
-      include: { offer: true },
-    });
+    const addOnOffer = await prisma.$transaction((tx) =>
+      linkOfferToAddOnTx(tx, { addOn, offer, quantity, moveFromBooklet: offer.offerType === 'booklet' })
+    );
 
     res.status(201).json({ success: true, message: 'Offer added to add-on', data: addOnOffer });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+};
+
+export const moveOfferToAddOn = async (req, res) => {
+  try {
+    const { add_on_id, offer_id } = req.body;
+    let quantity = parseInt(req.body.quantity, 10);
+    if (!Number.isInteger(quantity) || quantity < 1) quantity = 1;
+    if (quantity > 100) quantity = 100;
+
+    if (!add_on_id || !offer_id) {
+      return res.status(400).json({ success: false, error: 'Add-on ID and Offer ID are required' });
+    }
+
+    const [addOn, offer] = await Promise.all([
+      prisma.addOn.findUnique({ where: { id: add_on_id } }),
+      prisma.offer.findUnique({ where: { id: offer_id } }),
+    ]);
+
+    if (!addOn) {
+      return res.status(404).json({ success: false, error: 'Add-on not found' });
+    }
+
+    if (!offer) {
+      return res.status(404).json({ success: false, error: 'Offer not found' });
+    }
+
+    const addOnOffer = await prisma.$transaction((tx) =>
+      linkOfferToAddOnTx(tx, { addOn, offer, quantity, moveFromBooklet: true })
+    );
+
+    res.json({ success: true, message: 'Offer moved to add-on', data: addOnOffer });
   } catch (error) {
     res.status(500).json({ success: false, error: error.message });
   }

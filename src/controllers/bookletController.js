@@ -138,9 +138,12 @@ export const getBookletById = async (req, res) => {
       } catch (_) {}
     }
 
+    const activeTypeOffers = booklet.bookletOffers.filter(
+      (bo) => bo.offer && bo.offer.offerType !== 'add_on'
+    );
     const bookletOffers = hasPurchased
-      ? booklet.bookletOffers
-      : booklet.bookletOffers.filter((bo) => !bo.hiddenForNewUsers);
+      ? activeTypeOffers
+      : activeTypeOffers.filter((bo) => !bo.hiddenForNewUsers);
 
     sortBookletOffers(bookletOffers, booklet.bookletPlaces);
 
@@ -319,9 +322,12 @@ export const getBookletsByCity = async (req, res) => {
         : null;
       // Non-owners don't see offers the admin has hidden from new buyers;
       // anyone who already purchased this booklet keeps seeing everything.
+      const activeTypeOffers = booklet.bookletOffers.filter(
+        (bo) => bo.offer && bo.offer.offerType !== 'add_on'
+      );
       const bookletOffers = purchasedAt
-        ? booklet.bookletOffers
-        : booklet.bookletOffers.filter((bo) => !bo.hiddenForNewUsers);
+        ? activeTypeOffers
+        : activeTypeOffers.filter((bo) => !bo.hiddenForNewUsers);
 
       sortBookletOffers(bookletOffers, booklet.bookletPlaces);
 
@@ -408,18 +414,19 @@ export const getPurchasedBooklets = async (req, res) => {
       orderBy: [{ popularity: 'asc' }, { createdAt: 'desc' }],
     });
 
-    booklets.forEach((b) => {
-      sortBookletOffers(b.bookletOffers, b.bookletPlaces);
-    });
-
     const result = booklets.map((booklet) => {
+      const activeTypeOffers = booklet.bookletOffers.filter(
+        (bo) => bo.offer && bo.offer.offerType !== 'add_on'
+      );
+      sortBookletOffers(activeTypeOffers, booklet.bookletPlaces);
       const purchasedAt = purchaseMap.get(booklet.id);
       const expiresAt = booklet.validity
         ? new Date(purchasedAt.getTime() + booklet.validity * 24 * 60 * 60 * 1000)
         : null;
       return {
         ...booklet,
-        offersCount: booklet.bookletOffers.reduce((acc, bo) => acc + (bo.quantity || 1), 0),
+        bookletOffers: activeTypeOffers,
+        offersCount: activeTypeOffers.reduce((acc, bo) => acc + (bo.quantity || 1), 0),
         purchasedAt,
         expiresAt,
       };

@@ -9,9 +9,38 @@ export const getCities = async (req, res) => {
       where.status = status;
     }
 
-    const cities = await prisma.city.findMany({
-      where,
-      orderBy: { name: 'asc' },
+    const [cities, booklets] = await Promise.all([
+      prisma.city.findMany({
+        where,
+        orderBy: { name: 'asc' },
+      }),
+      prisma.booklet.findMany({
+        select: { cityId: true, status: true },
+        orderBy: [{ popularity: 'asc' }, { createdAt: 'desc' }],
+      }),
+    ]);
+
+    // Rank each city by the first booklet linked to it, matching the
+    // booklets display order (active booklets first, then popularity asc, createdAt desc).
+    const cityRankMap = new Map();
+    let rank = 0;
+
+    for (const booklet of booklets) {
+      if (booklet.status === 'active' && !cityRankMap.has(booklet.cityId)) {
+        cityRankMap.set(booklet.cityId, rank++);
+      }
+    }
+    for (const booklet of booklets) {
+      if (!cityRankMap.has(booklet.cityId)) {
+        cityRankMap.set(booklet.cityId, rank++);
+      }
+    }
+
+    cities.sort((a, b) => {
+      const rankA = cityRankMap.has(a.id) ? cityRankMap.get(a.id) : Number.MAX_SAFE_INTEGER;
+      const rankB = cityRankMap.has(b.id) ? cityRankMap.get(b.id) : Number.MAX_SAFE_INTEGER;
+      if (rankA !== rankB) return rankA - rankB;
+      return a.name.localeCompare(b.name);
     });
 
     res.json({ success: true, data: cities });
