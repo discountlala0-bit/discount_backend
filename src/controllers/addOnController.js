@@ -1,4 +1,5 @@
 import { prisma } from '../../lib/prisma.js';
+import { placeBelongsToCity } from '../lib/placeUtils.js';
 
 export const getAddOnsByCity = async (req, res) => {
   try {
@@ -40,7 +41,7 @@ export const getAddOnsByCity = async (req, res) => {
       include: {
         city: true,
         addOnCategories: { include: { category: true } },
-        addOnOffers: { include: { offer: { include: { place: true } } } },
+        addOnOffers: { include: { offer: { include: { place: { include: { placeCities: true } } } } } },
       },
       orderBy: { createdAt: 'desc' },
     });
@@ -50,7 +51,10 @@ export const getAddOnsByCity = async (req, res) => {
     // home screen) don't lose it.
     const addOnsWithOffersCount = addOns.map((addOn) => {
       const validAddOnOffers = addOn.addOnOffers.filter(
-        (ao) => ao.offer && ao.offer.offerType !== 'booklet'
+        (ao) =>
+          ao.offer &&
+          ao.offer.offerType !== 'booklet' &&
+          placeBelongsToCity(ao.offer.place, city_id)
       );
       return {
         ...addOn,

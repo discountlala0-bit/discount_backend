@@ -253,6 +253,39 @@ export const updatePlace = async (req, res) => {
       ? (resolvedCityIds[0] || null)
       : undefined;
 
+    if (resolvedCityIds !== undefined) {
+      const outsideBookletWhere =
+        resolvedCityIds.length > 0
+          ? { cityId: { notIn: resolvedCityIds } }
+          : {};
+      const outsideAddOnWhere =
+        resolvedCityIds.length > 0
+          ? { cityId: { notIn: resolvedCityIds } }
+          : {};
+
+      await prisma.$transaction([
+        prisma.bookletPlace.deleteMany({
+          where: {
+            placeId: id,
+            booklet: outsideBookletWhere,
+          },
+        }),
+        prisma.bookletOffer.updateMany({
+          where: {
+            offer: { placeId: id },
+            booklet: outsideBookletWhere,
+          },
+          data: { hiddenForNewUsers: true },
+        }),
+        prisma.addOnOffer.deleteMany({
+          where: {
+            offer: { placeId: id },
+            addOn: outsideAddOnWhere,
+          },
+        }),
+      ]);
+    }
+
     const updatedPlace = await prisma.place.update({
       where: { id },
       data: {

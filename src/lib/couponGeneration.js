@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { prisma } from '../../lib/prisma.js';
+import { placeBelongsToCity } from './placeUtils.js';
 
 const generateRedeemCode = () => {
   const uuid = crypto.randomUUID();
@@ -32,7 +33,20 @@ export const createCouponsForCompletedOrder = async (orderId, userId) => {
           // never grants them — existing owners keep theirs via ensureUserBookletCoupons.
           prisma.bookletOffer.findMany({
             where: { bookletId: item.itemId, hiddenForNewUsers: false },
-            select: { offerId: true, quantity: true },
+            select: {
+              offerId: true,
+              quantity: true,
+              offer: {
+                select: {
+                  place: {
+                    select: {
+                      cityId: true,
+                      placeCities: { select: { cityId: true } },
+                    },
+                  },
+                },
+              },
+            },
           }),
         ]);
 
@@ -41,6 +55,7 @@ export const createCouponsForCompletedOrder = async (orderId, userId) => {
         const expiresAt = new Date(Date.now() + booklet.validity * 24 * 60 * 60 * 1000);
 
         for (const bo of bookletOffers) {
+          if (!placeBelongsToCity(bo.offer?.place, booklet.cityId)) continue;
           for (let i = 0; i < (bo.quantity || 1); i++) {
             const { id, code } = generateRedeemCode();
             couponsToCreate.push({
@@ -181,9 +196,17 @@ export const ensureUserBookletCoupons = async (userId) => {
     const allBookletOfferIds = [...new Set(booklets.flatMap(b => b.bookletOffers.map(bo => bo.offerId)))];
     const validOffers = await prisma.offer.findMany({
       where: { id: { in: allBookletOfferIds } },
-      select: { id: true },
+      select: {
+        id: true,
+        place: {
+          select: {
+            cityId: true,
+            placeCities: { select: { cityId: true } },
+          },
+        },
+      },
     });
-    const validOfferIdSet = new Set(validOffers.map(o => o.id));
+    const validOfferMap = new Map(validOffers.map(o => [o.id, o]));
 
     const bookletMap = new Map(booklets.map(b => [b.id, b]));
     const offerCounts = new Map();
@@ -197,10 +220,14 @@ export const ensureUserBookletCoupons = async (userId) => {
       const expiresAt = new Date(Date.now() + (booklet.validity || 365) * 24 * 60 * 60 * 1000);
 
       for (const bo of booklet.bookletOffers) {
-        if (!validOfferIdSet.has(bo.offerId)) continue;
+        const offerObj = validOfferMap.get(bo.offerId);
+        if (!offerObj) continue;
 
         const requiredQty = bo.quantity || 1;
         const currentCount = offerCounts.get(bo.offerId) || 0;
+        if (currentCount === 0 && !placeBelongsToCity(offerObj.place, booklet.cityId)) {
+          continue;
+        }
         const missingQty = Math.max(0, requiredQty - currentCount);
 
         for (let i = 0; i < missingQty; i++) {

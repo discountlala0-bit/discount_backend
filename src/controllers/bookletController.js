@@ -1,6 +1,7 @@
 import { prisma } from '../../lib/prisma.js';
 import { verifyToken } from '../../lib/jwt.js';
 import { ensureUserBookletCoupons } from '../lib/couponGeneration.js';
+import { placeBelongsToCity } from '../lib/placeUtils.js';
 
 function sortBookletOffers(bookletOffers, bookletPlaces = []) {
   if (!bookletOffers || bookletOffers.length === 0) return;
@@ -76,7 +77,7 @@ export const getBooklets = async (req, res) => {
         bookletPlaces: true,
         bookletOffers: {
           include: {
-            offer: { include: { place: true } },
+            offer: { include: { place: { include: { placeCities: true } } } },
           },
         },
       },
@@ -84,6 +85,9 @@ export const getBooklets = async (req, res) => {
     });
 
     booklets.forEach((b) => {
+      b.bookletOffers = b.bookletOffers.filter((bo) =>
+        placeBelongsToCity(bo.offer?.place, b.cityId)
+      );
       sortBookletOffers(b.bookletOffers, b.bookletPlaces);
     });
 
@@ -108,7 +112,7 @@ export const getBookletById = async (req, res) => {
         bookletPlaces: true,
         bookletOffers: {
           include: {
-            offer: { include: { place: true } },
+            offer: { include: { place: { include: { placeCities: true } } } },
           },
         },
       },
@@ -144,7 +148,11 @@ export const getBookletById = async (req, res) => {
     const bookletOffers = hasPurchased
       ? booklet.bookletOffers
       : booklet.bookletOffers.filter(
-          (bo) => !bo.hiddenForNewUsers && bo.offer && bo.offer.offerType !== 'add_on'
+          (bo) =>
+            !bo.hiddenForNewUsers &&
+            bo.offer &&
+            bo.offer.offerType !== 'add_on' &&
+            placeBelongsToCity(bo.offer.place, booklet.cityId)
         );
 
     sortBookletOffers(bookletOffers, booklet.bookletPlaces);
@@ -169,13 +177,16 @@ export const getBookletByIdAdmin = async (req, res) => {
         bookletPlaces: true,
         bookletOffers: {
           include: {
-            offer: { include: { place: true } },
+            offer: { include: { place: { include: { placeCities: true } } } },
           },
         },
       },
     });
 
     if (booklet?.bookletOffers) {
+      booklet.bookletOffers = booklet.bookletOffers.filter((bo) =>
+        placeBelongsToCity(bo.offer?.place, booklet.cityId)
+      );
       sortBookletOffers(booklet.bookletOffers, booklet.bookletPlaces);
     }
 
@@ -277,7 +288,7 @@ export const getBookletsByCity = async (req, res) => {
         bookletOffers: {
           include: {
             offer: {
-              include: { place: true },
+              include: { place: { include: { placeCities: true } } },
             },
           },
         },
@@ -325,12 +336,16 @@ export const getBookletsByCity = async (req, res) => {
       const expiresAt = (purchasedAt && booklet.validity)
         ? new Date(purchasedAt.getTime() + booklet.validity * 24 * 60 * 60 * 1000)
         : null;
-      // Non-owners don't see offers the admin has hidden from new buyers or switched to add-on;
-      // anyone who already purchased this booklet keeps seeing everything.
+      // Non-owners don't see offers the admin has hidden from new buyers, switched
+      // to add-on, or whose place was removed from this booklet's city.
       const bookletOffers = purchasedAt
         ? booklet.bookletOffers
         : booklet.bookletOffers.filter(
-            (bo) => !bo.hiddenForNewUsers && bo.offer && bo.offer.offerType !== 'add_on'
+            (bo) =>
+              !bo.hiddenForNewUsers &&
+              bo.offer &&
+              bo.offer.offerType !== 'add_on' &&
+              placeBelongsToCity(bo.offer.place, booklet.cityId)
           );
 
       sortBookletOffers(bookletOffers, booklet.bookletPlaces);
@@ -491,7 +506,7 @@ export const getBookletPlaces = async (req, res) => {
         bookletOffers: {
           include: {
             offer: {
-              include: { place: { include: { category: true } } },
+              include: { place: { include: { category: true, placeCities: true } } },
             },
           },
         },
@@ -504,8 +519,11 @@ export const getBookletPlaces = async (req, res) => {
 
     const priorityMap = new Map((booklet.bookletPlaces || []).map((bp) => [bp.placeId, bp.priority]));
     const placeMap = new Map();
+    const visibleOffers = (booklet.bookletOffers || []).filter((bo) =>
+      placeBelongsToCity(bo.offer?.place, booklet.cityId)
+    );
 
-    for (const bo of booklet.bookletOffers || []) {
+    for (const bo of visibleOffers) {
       const place = bo.offer?.place;
       if (!place) continue;
 
@@ -542,7 +560,7 @@ export const getBookletPlaces = async (req, res) => {
           validity: booklet.validity,
           status: booklet.status,
           cityName: booklet.city?.name ?? '—',
-          totalOffers: booklet.bookletOffers.reduce((sum, bo) => sum + (bo.quantity || 1), 0),
+          totalOffers: visibleOffers.reduce((sum, bo) => sum + (bo.quantity || 1), 0),
           totalPlaces: places.length,
         },
         places,
