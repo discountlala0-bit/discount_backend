@@ -128,7 +128,10 @@ export const getBookletById = async (req, res) => {
           const order = await prisma.order.findFirst({
             where: {
               userId: decoded.id,
-              status: 'completed',
+              OR: [
+                { status: { in: ['completed', 'Completed', 'COMPLETED', 'paid', 'PAID', 'success', 'SUCCESS'] } },
+                { payments: { some: { paymentStatus: { in: ['success', 'SUCCESS', 'completed', 'Completed'] } } } },
+              ],
               items: { some: { itemType: 'booklet', itemId: id } },
             },
             select: { id: true },
@@ -138,12 +141,11 @@ export const getBookletById = async (req, res) => {
       } catch (_) {}
     }
 
-    const activeTypeOffers = booklet.bookletOffers.filter(
-      (bo) => bo.offer && bo.offer.offerType !== 'add_on'
-    );
     const bookletOffers = hasPurchased
-      ? activeTypeOffers
-      : activeTypeOffers.filter((bo) => !bo.hiddenForNewUsers);
+      ? booklet.bookletOffers
+      : booklet.bookletOffers.filter(
+          (bo) => !bo.hiddenForNewUsers && bo.offer && bo.offer.offerType !== 'add_on'
+        );
 
     sortBookletOffers(bookletOffers, booklet.bookletPlaces);
 
@@ -298,7 +300,10 @@ export const getBookletsByCity = async (req, res) => {
       ? await prisma.order.findMany({
           where: {
             userId,
-            status: 'completed',
+            OR: [
+              { status: { in: ['completed', 'Completed', 'COMPLETED', 'paid', 'PAID', 'success', 'SUCCESS'] } },
+              { payments: { some: { paymentStatus: { in: ['success', 'SUCCESS', 'completed', 'Completed'] } } } },
+            ],
             items: { some: { itemType: 'booklet' } },
           },
           include: { items: { where: { itemType: 'booklet' } } },
@@ -320,14 +325,13 @@ export const getBookletsByCity = async (req, res) => {
       const expiresAt = (purchasedAt && booklet.validity)
         ? new Date(purchasedAt.getTime() + booklet.validity * 24 * 60 * 60 * 1000)
         : null;
-      // Non-owners don't see offers the admin has hidden from new buyers;
+      // Non-owners don't see offers the admin has hidden from new buyers or switched to add-on;
       // anyone who already purchased this booklet keeps seeing everything.
-      const activeTypeOffers = booklet.bookletOffers.filter(
-        (bo) => bo.offer && bo.offer.offerType !== 'add_on'
-      );
       const bookletOffers = purchasedAt
-        ? activeTypeOffers
-        : activeTypeOffers.filter((bo) => !bo.hiddenForNewUsers);
+        ? booklet.bookletOffers
+        : booklet.bookletOffers.filter(
+            (bo) => !bo.hiddenForNewUsers && bo.offer && bo.offer.offerType !== 'add_on'
+          );
 
       sortBookletOffers(bookletOffers, booklet.bookletPlaces);
 
@@ -415,18 +419,14 @@ export const getPurchasedBooklets = async (req, res) => {
     });
 
     const result = booklets.map((booklet) => {
-      const activeTypeOffers = booklet.bookletOffers.filter(
-        (bo) => bo.offer && bo.offer.offerType !== 'add_on'
-      );
-      sortBookletOffers(activeTypeOffers, booklet.bookletPlaces);
+      sortBookletOffers(booklet.bookletOffers, booklet.bookletPlaces);
       const purchasedAt = purchaseMap.get(booklet.id);
       const expiresAt = booklet.validity
         ? new Date(purchasedAt.getTime() + booklet.validity * 24 * 60 * 60 * 1000)
         : null;
       return {
         ...booklet,
-        bookletOffers: activeTypeOffers,
-        offersCount: activeTypeOffers.reduce((acc, bo) => acc + (bo.quantity || 1), 0),
+        offersCount: booklet.bookletOffers.reduce((acc, bo) => acc + (bo.quantity || 1), 0),
         purchasedAt,
         expiresAt,
       };
