@@ -1,0 +1,33 @@
+name: Deploy Backend to Hostinger
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Deploy Docker Compose via SSH
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.HOST }}
+          username: ${{ secrets.USERNAME }}
+          port: ${{ secrets.PORT }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          script: |
+            set -e
+            cd "${{ secrets.APP_DIR }}"
+            git fetch origin main
+            git pull origin main
+            if docker compose version >/dev/null 2>&1; then
+              docker compose up -d --build
+              docker compose ps
+            else
+              docker-compose up -d --build
+              docker-compose ps
+            fi
+            docker image prune -f
