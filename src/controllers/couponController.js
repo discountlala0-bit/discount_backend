@@ -83,20 +83,106 @@ export const redeemCoupon = async (req, res) => {
   }
 };
 
+const ADMIN_COUPON_INCLUDE = {
+  user: {
+    select: {
+      id: true,
+      name: true,
+      phoneNumber: true,
+      email: true,
+      image: true,
+      hasBooklet: true,
+      isActive: true,
+      createdAt: true,
+    },
+  },
+  offer: {
+    include: {
+      place: {
+        include: {
+          category: true,
+          city: true,
+        },
+      },
+      bookletOffers: {
+        include: {
+          booklet: {
+            select: {
+              id: true,
+              title: true,
+              price: true,
+              validity: true,
+              city: { select: { id: true, name: true } },
+            },
+          },
+        },
+      },
+      addOnOffers: {
+        include: {
+          addOn: {
+            select: {
+              id: true,
+              title: true,
+              price: true,
+              city: { select: { id: true, name: true } },
+            },
+          },
+        },
+      },
+    },
+  },
+};
+
 export const getAllCoupons = async (req, res) => {
   try {
-    const { status } = req.query;
+    const { status, search } = req.query;
 
     const where = {};
     if (status) where.status = status;
 
+    const query = typeof search === 'string' ? search.trim() : '';
+    if (query) {
+      where.OR = [
+        { redeemCode: { contains: query, mode: 'insensitive' } },
+        { user: { name: { contains: query, mode: 'insensitive' } } },
+        { user: { phoneNumber: { contains: query, mode: 'insensitive' } } },
+        { user: { email: { contains: query, mode: 'insensitive' } } },
+        { offer: { title: { contains: query, mode: 'insensitive' } } },
+        { offer: { place: { name: { contains: query, mode: 'insensitive' } } } },
+      ];
+    }
+
+    const orderBy =
+      status === 'redeemed'
+        ? [{ redeemedAt: 'desc' }, { createdAt: 'desc' }]
+        : { createdAt: 'desc' };
+
     const coupons = await prisma.userCoupon.findMany({
       where,
-      include: { user: true, offer: true },
-      orderBy: { createdAt: 'desc' },
+      include: ADMIN_COUPON_INCLUDE,
+      orderBy,
     });
 
     res.json({ success: true, data: coupons });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+};
+
+export const getCouponByIdAdmin = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    const coupon = await prisma.userCoupon.findUnique({
+      where: { id },
+      include: ADMIN_COUPON_INCLUDE,
+    });
+
+    if (!coupon) {
+      return res.status(404).json({ success: false, error: 'Coupon not found' });
+    }
+
+    res.json({ success: true, data: coupon });
   } catch (error) {
     res.status(500).json({ success: false, error: error.message });
   }

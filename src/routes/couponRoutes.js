@@ -4,6 +4,7 @@ import {
   getUserCoupons,
   redeemCoupon,
   getAllCoupons,
+  getCouponByIdAdmin,
   createCoupon,
   updateCoupon,
 } from '../controllers/couponController.js';
@@ -16,6 +17,7 @@ router.get('/', getUserCoupons);
 router.post('/:coupon_id/redeem', redeemCoupon);
 
 router.get('/admin/all', getAllCoupons);
+router.get('/admin/:id', getCouponByIdAdmin);
 router.post('/admin/create', createCoupon);
 router.put('/admin/:id', updateCoupon);
 
