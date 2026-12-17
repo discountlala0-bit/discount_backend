@@ -13,4 +13,6 @@ router.get('/purchased', authMiddleware, getPurchasedAddOns);
 router.get('/city/:city_id', getAddOnsByCity);
 router.get('/filter', filterAddOns);
 
+
+
 export default router;
