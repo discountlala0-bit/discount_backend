@@ -33,6 +33,12 @@ import categoryRoutes from './src/routes/categoryRoutes.js';
 import legalRoutes from './src/routes/legalRoutes.js';
 
 import { prisma } from './lib/prisma.js';
+import {
+  adibachatRouter,
+  connectAdiBachatDB,
+  disconnectAdiBachatDB,
+  initAdiBachatSocket,
+} from './src/adibachat/index.js';
 
 const app = express();
 
@@ -108,6 +114,9 @@ app.use('/api/coupons', couponRoutes);
 app.use('/api/referrals', referralRoutes);
 app.use('/api/legal', legalRoutes);
 
+// -------------------- AdiBachat Isolated Module --------------------
+app.use('/adibachat', adibachatRouter);
+
 // -------------------- 404 Handler --------------------
 
 app.use((req, res) => {
@@ -137,16 +146,28 @@ const startServer = async () => {
   });
 
   try {
+    initAdiBachatSocket(server);
+  } catch (error) {
+    console.error('❌ [AdiBachat] Socket.IO init warning:', error.message);
+  }
+
+  try {
     await prisma.$connect();
     console.log('✅ Database connected successfully');
   } catch (error) {
     console.error('❌ Database connection warning:', error.message);
   }
 
+  try {
+    await connectAdiBachatDB();
+  } catch (error) {
+    console.error('❌ [AdiBachat] MongoDB connection warning:', error.message);
+  }
+
   // Graceful shutdown
   process.on('SIGTERM', async () => {
     console.log('SIGTERM received');
-    await prisma.$disconnect();
+    await Promise.allSettled([prisma.$disconnect(), disconnectAdiBachatDB()]);
     server.close(() => {
       console.log('Server closed');
     });
@@ -154,7 +175,7 @@ const startServer = async () => {
 
   process.on('SIGINT', async () => {
     console.log('SIGINT received');
-    await prisma.$disconnect();
+    await Promise.allSettled([prisma.$disconnect(), disconnectAdiBachatDB()]);
     process.exit(0);
   });
 };
