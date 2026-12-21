@@ -1,4 +1,3 @@
-import { env } from '../config/env.js';
 import { Otp } from '../models/Otp.js';
 import { User } from '../models/User.js';
 import { ApiError } from '../utils/ApiError.js';
@@ -21,11 +20,7 @@ export const sendOtp = asyncHandler(async (req, res) => {
     .slice(-10);
   assertPhone(cleanPhone);
 
-  const isTestAccount = cleanPhone === '9999999999';
-  const code =
-    isTestAccount || env.isDev
-      ? String(env.devOtp || '1234')
-      : String(Math.floor(1000 + Math.random() * 9000));
+  const code = String(Math.floor(1000 + Math.random() * 9000));
 
   await Otp.deleteMany({ phoneNumber: cleanPhone });
   await Otp.create({
@@ -39,7 +34,6 @@ export const sendOtp = asyncHandler(async (req, res) => {
   res.json({
     success: true,
     message: `OTP sent successfully to ${cleanPhone}`,
-    ...(isTestAccount || env.isDev ? { devOtp: code } : {}),
   });
 });
 
