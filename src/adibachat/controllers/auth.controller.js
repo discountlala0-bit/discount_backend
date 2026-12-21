@@ -1,5 +1,6 @@
 import { Otp } from '../models/Otp.js';
 import { User } from '../models/User.js';
+import { sendSmsOtp } from '../services/sms.service.js';
 import { ApiError } from '../utils/ApiError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { signToken } from '../utils/token.js';
@@ -23,13 +24,22 @@ export const sendOtp = asyncHandler(async (req, res) => {
   const code = String(Math.floor(1000 + Math.random() * 9000));
 
   await Otp.deleteMany({ phoneNumber: cleanPhone });
-  await Otp.create({
+  const created = await Otp.create({
     phoneNumber: cleanPhone,
     code,
     expiresAt: new Date(Date.now() + OTP_TTL_MS),
   });
 
-  console.log(`[OTP] Generated OTP for ${cleanPhone}: ${code}`);
+  try {
+    await sendSmsOtp({ mobile: cleanPhone, otp: code });
+  } catch (err) {
+    if (created?._id) {
+      await Otp.deleteOne({ _id: created._id }).catch(() => {});
+    }
+    throw err;
+  }
+
+  console.log(`[OTP] Sent SMS OTP to ${cleanPhone}`);
 
   res.json({
     success: true,

@@ -8,6 +8,19 @@ const razorpayKeyId = process.env.ADIBACHAT_RAZORPAY_KEY_ID || secrets.razorpay?
 const razorpayKeySecret =
   process.env.ADIBACHAT_RAZORPAY_KEY_SECRET || secrets.razorpay?.keySecret || '';
 
+const apitxtUrl = (
+  process.env.APITXT_URL ||
+  process.env.ADIBACHAT_APITXT_URL ||
+  secrets.apitxt?.url ||
+  ''
+).trim();
+const apitxtAuthKey = (
+  process.env.APITXT_AUTH_KEY ||
+  process.env.ADIBACHAT_APITXT_AUTH_KEY ||
+  secrets.apitxt?.authKey ||
+  ''
+).trim();
+
 const cloudinaryCloudName =
   process.env.ADIBACHAT_CLOUDINARY_CLOUD_NAME || secrets.cloudinary?.cloudName || '';
 const cloudinaryApiKey =
@@ -59,5 +72,10 @@ export const env = {
     releaseNotes:
       process.env.ADIBACHAT_APP_RELEASE_NOTES ||
       'Performance improvements, bug fixes, and new offers!',
+  },
+  apitxt: {
+    url: apitxtUrl,
+    authKey: apitxtAuthKey,
+    enabled: Boolean(apitxtUrl && apitxtAuthKey),
   },
 };
