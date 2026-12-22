@@ -26,7 +26,8 @@ const redemptionSchema = new mongoose.Schema(
     billAmount: { type: Number, default: 0 },
     discountAmount: { type: Number, default: 0 },
     finalAmount: { type: Number, default: 0 },
-    commissionFee: { type: Number, default: 0 }, // AdiBachat commission
+    commissionFee: { type: Number, default: 0 }, // AdiBachat commission in ₹ (rate% of finalAmount)
+    commissionRate: { type: Number, default: null }, // plan commission % applied
     status: {
       type: String,
       enum: ['ready', 'scanned', 'completed', 'expired', 'cancelled'],

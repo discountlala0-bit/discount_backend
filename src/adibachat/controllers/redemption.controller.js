@@ -11,6 +11,7 @@ import { emitPassEvent } from '../services/socket.service.js';
 import { rollReward } from './reward.controller.js';
 import { ApiError } from '../utils/ApiError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { commissionPercentOf, computeCommissionFee } from '../utils/commission.js';
 
 /**
  * Generate unique redemption ID format: SAV-XXXX-AGRA
@@ -414,16 +415,18 @@ export const confirmRedemption = asyncHandler(async (req, res) => {
 
   const finalAmount = Math.max(0, bill - discount);
 
-  // AdiBachat fixed commission per redeemed coupon based on the shop's active plan
+  // AdiBachat commission = plan % of the amount the customer actually pays
   const plan =
     (await Plan.findOne({ planId: myShop.plan })) ||
     (await Plan.findOne({ isFree: true })) || { commission: 5 };
-  const commissionFee = Number(plan.commission ?? 5);
+  const commissionRate = commissionPercentOf(plan);
+  const commissionFee = computeCommissionFee(finalAmount, commissionRate);
 
   redemption.billAmount = bill;
   redemption.discountAmount = discount;
   redemption.finalAmount = finalAmount;
   redemption.commissionFee = commissionFee;
+  redemption.commissionRate = commissionRate;
   redemption.status = 'completed';
   redemption.redeemedAt = new Date();
   await redemption.save();
@@ -553,6 +556,7 @@ export const confirmRedemption = asyncHandler(async (req, res) => {
       discountGiven: discount,
       finalPaidAmount: finalAmount,
       commissionFee,
+      commissionRate,
       redeemedAt: redemption.redeemedAt,
     },
     scratchCard: scratchCard ? { id: scratchCard.cardId, type: scratchCard.type } : null,

@@ -10,7 +10,7 @@ const planSchema = new mongoose.Schema(
     slots: { type: Number, default: null }, // null = unlimited
     maxCouponDays: { type: Number, default: 15 },
     cooldownDays: { type: Number, default: 0 },
-    commission: { type: Number, default: 5 }, // 5%, 4%, 3%, 2%
+    commission: { type: Number, default: 5 }, // % of the customer's final bill, e.g. 5 = 5%
     radiusKm: { type: Number, default: 3 },
     active: { type: Boolean, default: true },
     popular: { type: Boolean, default: false },

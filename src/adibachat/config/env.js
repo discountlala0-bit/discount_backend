@@ -68,7 +68,7 @@ export const env = {
     forceUpdate: process.env.ADIBACHAT_APP_FORCE_UPDATE === 'true',
     playStoreUrl:
       process.env.ADIBACHAT_APP_PLAY_STORE_URL ||
-      'https://play.google.com/store/apps/details?id=com.user.adibachat',
+      'https://play.google.com/store/apps/details?id=com.user.adibachatuser',
     releaseNotes:
       process.env.ADIBACHAT_APP_RELEASE_NOTES ||
       'Performance improvements, bug fixes, and new offers!',

@@ -139,7 +139,7 @@ export const adminCreatePlan = asyncHandler(async (req, res) => {
     slots: slots === null || slots === '' ? null : Number(slots),
     maxCouponDays: Number(maxCouponDays) || 30,
     cooldownDays: 0,
-    commission: Number(commission) || 3,
+    commission: Number.isFinite(Number(commission)) && commission !== '' && commission !== null ? Number(commission) : 3, // % of bill
     radiusKm: Number(radiusKm) || 10,
     active: true,
     popular: Boolean(popular),

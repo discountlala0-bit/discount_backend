@@ -11,6 +11,7 @@ import { WithdrawRequest } from '../models/WithdrawRequest.js';
 import { ShopkeeperApplication } from '../models/ShopkeeperApplication.js';
 import { extractQrIdentifiers } from '../controllers/redemption.controller.js';
 import { rollReward } from '../controllers/reward.controller.js';
+import { computeCommissionFee } from '../utils/commission.js';
 
 let passedTests = 0;
 let totalTests = 0;
@@ -112,11 +113,13 @@ async function main() {
     assert.strictEqual(finalAmount, 950);
   });
 
-  runTest('Platform commission calculation (3% on pro plan)', () => {
-    const finalAmount = 950;
-    const commissionPercent = 3;
-    const fee = Math.round(((finalAmount * commissionPercent) / 100) * 100) / 100;
-    assert.strictEqual(fee, 28.5);
+  runTest('Platform commission is a % of the final bill (rounded to ₹)', () => {
+    assert.strictEqual(computeCommissionFee(950, 3), 29); // 28.5 → ₹29
+    assert.strictEqual(computeCommissionFee(800, 5), 40);
+    assert.strictEqual(computeCommissionFee(1000, 2), 20);
+    assert.strictEqual(computeCommissionFee(20, 2), 0); // tiny bill → ₹0
+    assert.strictEqual(computeCommissionFee(0, 5), 0);
+    assert.strictEqual(computeCommissionFee(500, 0), 0);
   });
 
   runTest('Scratch card reward is 50% of platform commission fee', () => {
@@ -228,8 +231,10 @@ async function main() {
       assert.strictEqual(foundPass.discountAmount, 200);
       assert.strictEqual(foundPass.finalAmount, 800);
 
-      // 5. Verify Scratch Card created for customer (50% of ₹5 commission = ₹2)
-      const cardReward = rollReward(bill, true, 0, 5);
+      // 5. Verify Scratch Card created for customer (50% of 5% commission on ₹800 = ₹20)
+      const testFee = computeCommissionFee(foundPass.finalAmount, 5);
+      assert.strictEqual(testFee, 40);
+      const cardReward = rollReward(bill, true, 0, testFee);
       const card = await ScratchCard.create({
         cardId: `SC-test-${Date.now()}`,
         user: customer._id,
@@ -244,7 +249,7 @@ async function main() {
 
       assert.ok(card, 'Scratch card must be created');
       assert.strictEqual(card.scratched, false, 'Card must be unscratched initially');
-      assert.strictEqual(card.amount, 2, 'Scratch card must award 50% of ₹5 commission (₹2)');
+      assert.strictEqual(card.amount, 20, 'Scratch card must award 50% of the ₹40 commission (₹20)');
 
       // 6. Customer scratches card
       card.scratched = true;

@@ -5,7 +5,7 @@ import { Shop } from '../models/Shop.js';
 const router = express.Router();
 
 const ANDROID_PACKAGE =
-  process.env.ADIBACHAT_ANDROID_PACKAGE_NAME || 'com.user.adibachat';
+  process.env.ADIBACHAT_ANDROID_PACKAGE_NAME || 'com.user.adibachatuser';
 const PLAY_STORE_URL = `https://play.google.com/store/apps/details?id=${ANDROID_PACKAGE}`;
 
 function escapeHtml(str) {
