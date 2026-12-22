@@ -38,6 +38,7 @@ export const createCouponsForCompletedOrder = async (orderId, userId) => {
               quantity: true,
               offer: {
                 select: {
+                  offerType: true,
                   place: {
                     select: {
                       cityId: true,
@@ -55,6 +56,7 @@ export const createCouponsForCompletedOrder = async (orderId, userId) => {
         const expiresAt = new Date(Date.now() + booklet.validity * 24 * 60 * 60 * 1000);
 
         for (const bo of bookletOffers) {
+          if (bo.offer?.offerType === 'add_on') continue;
           if (!placeBelongsToCity(bo.offer?.place, booklet.cityId)) continue;
           for (let i = 0; i < (bo.quantity || 1); i++) {
             const { id, code } = generateRedeemCode();
@@ -198,6 +200,7 @@ export const ensureUserBookletCoupons = async (userId) => {
       where: { id: { in: allBookletOfferIds } },
       select: {
         id: true,
+        offerType: true,
         place: {
           select: {
             cityId: true,
@@ -225,7 +228,12 @@ export const ensureUserBookletCoupons = async (userId) => {
 
         const requiredQty = bo.quantity || 1;
         const currentCount = offerCounts.get(bo.offerId) || 0;
-        if (currentCount === 0 && !placeBelongsToCity(offerObj.place, booklet.cityId)) {
+        if (
+          currentCount === 0 &&
+          (bo.hiddenForNewUsers ||
+            offerObj.offerType === 'add_on' ||
+            !placeBelongsToCity(offerObj.place, booklet.cityId))
+        ) {
           continue;
         }
         const missingQty = Math.max(0, requiredQty - currentCount);

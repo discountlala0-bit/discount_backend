@@ -14,6 +14,24 @@ function sortBookletOffers(bookletOffers, bookletPlaces = []) {
   });
 }
 
+function filterBookletOffersForUser(booklet, { isPurchased, ownedOfferIds }) {
+  return (booklet.bookletOffers || []).filter((bo) => {
+    if (!bo.offer) {
+      return false;
+    }
+    // Preserve offers/places an existing buyer already owns UserCoupons for,
+    // even if admin later removes the city, hides the offer, or changes its type.
+    if (isPurchased && ownedOfferIds.has(bo.offerId)) {
+      return true;
+    }
+    return (
+      !bo.hiddenForNewUsers &&
+      bo.offer.offerType !== 'add_on' &&
+      placeBelongsToCity(bo.offer.place, booklet.cityId)
+    );
+  });
+}
+
 export const createBooklet = async (req, res) => {
   try {
     const { city_id, title, description, price, validity, popularity, image, status, categories } = req.body;
@@ -123,6 +141,7 @@ export const getBookletById = async (req, res) => {
     }
 
     let hasPurchased = false;
+    let ownedOfferIds = new Set();
     const authHeader = req.headers.authorization;
     if (authHeader && authHeader.startsWith('Bearer ')) {
       try {
@@ -141,19 +160,21 @@ export const getBookletById = async (req, res) => {
             select: { id: true },
           });
           hasPurchased = !!order;
+          if (hasPurchased) {
+            const userCoupons = await prisma.userCoupon.findMany({
+              where: { userId: decoded.id },
+              select: { offerId: true },
+            });
+            ownedOfferIds = new Set(userCoupons.map((c) => c.offerId));
+          }
         }
       } catch (_) {}
     }
 
-    const bookletOffers = hasPurchased
-      ? booklet.bookletOffers
-      : booklet.bookletOffers.filter(
-          (bo) =>
-            !bo.hiddenForNewUsers &&
-            bo.offer &&
-            bo.offer.offerType !== 'add_on' &&
-            placeBelongsToCity(bo.offer.place, booklet.cityId)
-        );
+    const bookletOffers = filterBookletOffersForUser(booklet, {
+      isPurchased: hasPurchased,
+      ownedOfferIds,
+    });
 
     sortBookletOffers(bookletOffers, booklet.bookletPlaces);
 
@@ -307,21 +328,28 @@ export const getBookletsByCity = async (req, res) => {
       } catch (_) {}
     }
 
-    const userBookletOrders = userId
-      ? await prisma.order.findMany({
-          where: {
-            userId,
-            OR: [
-              { status: { in: ['completed', 'Completed', 'COMPLETED', 'paid', 'PAID', 'success', 'SUCCESS'] } },
-              { payments: { some: { paymentStatus: { in: ['success', 'SUCCESS', 'completed', 'Completed'] } } } },
-            ],
-            items: { some: { itemType: 'booklet' } },
-          },
-          include: { items: { where: { itemType: 'booklet' } } },
-          orderBy: { createdAt: 'desc' },
-        })
-      : [];
+    const [userBookletOrders, userCoupons] = userId
+      ? await Promise.all([
+          prisma.order.findMany({
+            where: {
+              userId,
+              OR: [
+                { status: { in: ['completed', 'Completed', 'COMPLETED', 'paid', 'PAID', 'success', 'SUCCESS'] } },
+                { payments: { some: { paymentStatus: { in: ['success', 'SUCCESS', 'completed', 'Completed'] } } } },
+              ],
+              items: { some: { itemType: 'booklet' } },
+            },
+            include: { items: { where: { itemType: 'booklet' } } },
+            orderBy: { createdAt: 'desc' },
+          }),
+          prisma.userCoupon.findMany({
+            where: { userId },
+            select: { offerId: true },
+          }),
+        ])
+      : [[], []];
 
+    const ownedOfferIds = new Set(userCoupons.map((c) => c.offerId));
     const userPurchaseMap = new Map();
     for (const order of userBookletOrders) {
       for (const item of order.items) {
@@ -336,17 +364,10 @@ export const getBookletsByCity = async (req, res) => {
       const expiresAt = (purchasedAt && booklet.validity)
         ? new Date(purchasedAt.getTime() + booklet.validity * 24 * 60 * 60 * 1000)
         : null;
-      // Non-owners don't see offers the admin has hidden from new buyers, switched
-      // to add-on, or whose place was removed from this booklet's city.
-      const bookletOffers = purchasedAt
-        ? booklet.bookletOffers
-        : booklet.bookletOffers.filter(
-            (bo) =>
-              !bo.hiddenForNewUsers &&
-              bo.offer &&
-              bo.offer.offerType !== 'add_on' &&
-              placeBelongsToCity(bo.offer.place, booklet.cityId)
-          );
+      const bookletOffers = filterBookletOffersForUser(booklet, {
+        isPurchased: !!purchasedAt,
+        ownedOfferIds,
+      });
 
       sortBookletOffers(bookletOffers, booklet.bookletPlaces);
 
@@ -418,30 +439,43 @@ export const getPurchasedBooklets = async (req, res) => {
       return res.json({ success: true, data: [] });
     }
 
-    const booklets = await prisma.booklet.findMany({
-      where: { id: { in: Array.from(purchaseMap.keys()) } },
-      include: {
-        city: true,
-        bookletCategories: { include: { category: true } },
-        bookletPlaces: true,
-        bookletOffers: {
-          include: {
-            offer: { include: { place: true } },
+    const [booklets, userCoupons] = await Promise.all([
+      prisma.booklet.findMany({
+        where: { id: { in: Array.from(purchaseMap.keys()) } },
+        include: {
+          city: true,
+          bookletCategories: { include: { category: true } },
+          bookletPlaces: true,
+          bookletOffers: {
+            include: {
+              offer: { include: { place: { include: { placeCities: true } } } },
+            },
           },
         },
-      },
-      orderBy: [{ popularity: 'asc' }, { createdAt: 'desc' }],
-    });
+        orderBy: [{ popularity: 'asc' }, { createdAt: 'desc' }],
+      }),
+      prisma.userCoupon.findMany({
+        where: { userId },
+        select: { offerId: true },
+      }),
+    ]);
+
+    const ownedOfferIds = new Set(userCoupons.map((c) => c.offerId));
 
     const result = booklets.map((booklet) => {
-      sortBookletOffers(booklet.bookletOffers, booklet.bookletPlaces);
+      const bookletOffers = filterBookletOffersForUser(booklet, {
+        isPurchased: true,
+        ownedOfferIds,
+      });
+      sortBookletOffers(bookletOffers, booklet.bookletPlaces);
       const purchasedAt = purchaseMap.get(booklet.id);
       const expiresAt = booklet.validity
         ? new Date(purchasedAt.getTime() + booklet.validity * 24 * 60 * 60 * 1000)
         : null;
       return {
         ...booklet,
-        offersCount: booklet.bookletOffers.reduce((acc, bo) => acc + (bo.quantity || 1), 0),
+        bookletOffers,
+        offersCount: bookletOffers.reduce((acc, bo) => acc + (bo.quantity || 1), 0),
         purchasedAt,
         expiresAt,
       };
