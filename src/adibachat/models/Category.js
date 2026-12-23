@@ -6,6 +6,8 @@ const categorySchema = new mongoose.Schema(
     title: { type: String, required: true, trim: true },
     tint: { type: String, default: '#5B37B2' },
     tagline: { type: String, default: '' },
+    iconUrl: { type: String, default: null },
+    iconName: { type: String, default: '' },
     subCategories: [{ type: String }],
     visible: { type: Boolean, default: true },
     order: { type: Number, default: 0 },

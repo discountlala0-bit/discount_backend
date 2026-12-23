@@ -25,7 +25,7 @@ export const adminListCategories = asyncHandler(async (_req, res) => {
 
 // POST /v1/admin/categories
 export const adminCreateCategory = asyncHandler(async (req, res) => {
-  const { title, slug, tint, tagline, subCategories, visible } = req.body;
+  const { title, slug, tint, tagline, iconUrl, iconName, subCategories, visible } = req.body;
   if (!title) throw new ApiError(400, 'Category title is required');
 
   const finalSlug = (slug || title).toLowerCase().replace(/[^a-z0-9]+/g, '-');
@@ -36,8 +36,10 @@ export const adminCreateCategory = asyncHandler(async (req, res) => {
   const category = await Category.create({
     slug: finalSlug,
     title,
-    tint: tint || '#5B37B2',
+    tint: tint || '#084387',
     tagline: tagline || '',
+    iconUrl: iconUrl || null,
+    iconName: iconName || '',
     subCategories: Array.isArray(subCategories) ? subCategories : [],
     visible: visible !== false,
     order: count + 1,
@@ -53,10 +55,12 @@ export const adminUpdateCategory = asyncHandler(async (req, res) => {
   });
   if (!category) throw new ApiError(404, 'Category not found');
 
-  const { title, tint, tagline, subCategories, visible, order } = req.body;
+  const { title, tint, tagline, iconUrl, iconName, subCategories, visible, order } = req.body;
   if (title) category.title = title;
   if (tint) category.tint = tint;
   if (tagline !== undefined) category.tagline = tagline;
+  if (iconUrl !== undefined) category.iconUrl = iconUrl || null;
+  if (iconName !== undefined) category.iconName = iconName || '';
   if (Array.isArray(subCategories)) category.subCategories = subCategories;
   if (visible !== undefined) category.visible = visible;
   if (order !== undefined) category.order = order;

@@ -256,9 +256,9 @@ export const getHomeFeed = asyncHandler(async (req, res) => {
 
   // Format & strictly filter shops + offers within each shop's plan radius when user coordinates are available.
   const isCouponInRadius = (coupon) => {
-    if (!userCoords) return true;
     const shopObj = coupon?.shop;
-    if (!shopObj || typeof shopObj !== 'object') return false;
+    if (!shopObj || typeof shopObj !== 'object' || shopObj.status !== 'active') return false;
+    if (!userCoords) return true;
     return evaluateShopRadius(shopObj, planRadiusByPlanId, userCoords).withinPlanRadius;
   };
 

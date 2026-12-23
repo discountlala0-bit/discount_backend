@@ -152,6 +152,107 @@ export const getShopById = asyncHandler(async (req, res) => {
   });
 });
 
+// GET /v1/shops/nearby-map?lat=...&lng=...&radiusKm=10&category=All
+// Lightweight pins payload for interactive Nearby Shops Map view.
+export const getNearbyMapShops = asyncHandler(async (req, res) => {
+  const { category, search } = req.query;
+  const userCoords = parseCoords(req.query);
+  const rawRadius = Number(req.query.radiusKm);
+  const maxRadiusKm =
+    Number.isFinite(rawRadius) && rawRadius > 0 ? Math.min(100, rawRadius) : null;
+
+  const filter = {
+    status: 'active',
+    latitude: { $ne: null },
+    longitude: { $ne: null },
+  };
+  if (category && category !== 'All') {
+    filter.category = new RegExp(`^${String(category).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i');
+  }
+  if (search) {
+    const rx = new RegExp(String(search).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+    filter.$or = [{ name: rx }, { category: rx }, { address: rx }, { area: rx }];
+  }
+
+  const [shops, coupons, plans] = await Promise.all([
+    Shop.find(filter).sort({ rating: -1 }).limit(300),
+    Coupon.find({
+      status: 'active',
+      disabledByAdmin: { $ne: true },
+      validTill: { $gte: new Date() },
+    }).sort({ featured: -1, createdAt: -1 }),
+    Plan.find({}),
+  ]);
+
+  const planRadiusByPlanId = buildPlanRadiusMap(plans);
+  const couponByShop = new Map();
+  for (const c of coupons) {
+    const key = c.shopId || c.shop?.toString();
+    if (key && !couponByShop.has(key)) couponByShop.set(key, c);
+  }
+
+  let pins = shops
+    .map((s) => {
+      const obj = s.toJSON();
+      const c = couponByShop.get(s.shopId) || couponByShop.get(s._id.toString());
+      const { distanceKm, visibleWithinKm, withinPlanRadius } = evaluateShopRadius(
+        s,
+        planRadiusByPlanId,
+        userCoords,
+      );
+      return {
+        id: obj.id,
+        initials: obj.initials,
+        name: obj.name,
+        category: obj.category,
+        address: obj.address,
+        area: obj.area,
+        city: obj.city,
+        latitude: obj.latitude,
+        longitude: obj.longitude,
+        rating: obj.rating,
+        reviews: obj.reviewsCount || 0,
+        distanceKm,
+        distance: `${distanceKm} km`,
+        visibleWithinKm,
+        withinPlanRadius,
+        timing: obj.businessHours ? `Open: ${obj.businessHours}` : 'Open: 10:30 AM – 9:30 PM',
+        phone: obj.phone,
+        about: obj.description,
+        logoUrl: obj.logoUrl,
+        bannerUrl: obj.bannerUrl,
+        galleryImages: Array.isArray(obj.galleryImages) ? obj.galleryImages : [],
+        offer: c
+          ? `${c.type === 'percent' ? `${c.value}% OFF` : `₹${c.value} OFF`}${c.minBill ? ` on ₹${c.minBill}+` : ''}`
+          : 'Special Savings',
+        couponId: c?.couponId || c?._id?.toString() || '',
+        couponCode: c?.code || 'SAVE20',
+        couponTitle: c?.title || 'Verified Local Discount',
+        minBill: c?.minBill ? `₹${c.minBill}` : '₹0',
+        maxDiscount: c?.maxDiscount ? `₹${c.maxDiscount}` : 'No Cap',
+      };
+    })
+    .filter((p) => {
+      if (typeof p.latitude !== 'number' || typeof p.longitude !== 'number') return false;
+      if (p.latitude === 0 && p.longitude === 0) return false;
+      if (!userCoords) return true;
+      if (maxRadiusKm !== null) return p.distanceKm <= maxRadiusKm;
+      return p.withinPlanRadius;
+    });
+
+  if (userCoords) {
+    pins.sort((a, b) => a.distanceKm - b.distanceKm);
+  }
+
+  res.json({
+    success: true,
+    center: userCoords,
+    radiusKm: maxRadiusKm,
+    count: pins.length,
+    shops: pins,
+  });
+});
+
 // GET /v1/shops/featured
 export const getFeaturedShops = asyncHandler(async (_req, res) => {
   const shops = await Shop.find({ status: 'active', plan: { $in: ['pro', 'premium'] } })

@@ -67,6 +67,7 @@ router.patch('/notifications/:id/read', optionalUser, notification.markAsRead);
 // 6. PUBLIC DISCOVERY (Home, Explore, Search, Details)
 // ============================================================================
 router.get('/shops', shop.listShops);
+router.get('/shops/nearby-map', shop.getNearbyMapShops);
 router.get('/shops/featured', shop.getFeaturedShops);
 router.get('/shops/:id', shop.getShopById);
 router.get('/shops/:id/reviews', review.listShopReviews);
